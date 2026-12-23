@@ -1,41 +1,79 @@
 import { app, BrowserWindow, ipcMain, dialog } from 'electron';
 import path from 'path';
-import Database from 'better-sqlite3';
 import fs from 'fs';
+import log from 'electron-log';
+import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
+
+// Setup logging
+log.transports.file.level = 'debug';
+log.transports.console.level = 'debug';
+log.info('=== App starting ===');
+log.info('App path:', app.getAppPath());
+log.info('User data:', app.getPath('userData'));
+log.info('Is packaged:', app.isPackaged);
 
 let mainWindow: BrowserWindow | null = null;
-let db: Database.Database | null = null;
+let db: SqlJsDatabase | null = null;
+let dbPath: string = '';
 
-// Get database path in user data directory
+// Get database path
 function getDatabasePath(): string {
   const userDataPath = app.getPath('userData');
   return path.join(userDataPath, 'vlxd.db');
 }
 
-// Initialize database with error handling
-function initDatabase(): Database.Database {
-  const dbPath = getDatabasePath();
-  console.log('Database path:', dbPath);
+// Save database to file
+function saveDatabase() {
+  if (db && dbPath) {
+    const data = db.export();
+    const buffer = Buffer.from(data);
+    fs.writeFileSync(dbPath, buffer);
+    log.info('Database saved');
+  }
+}
+
+// Initialize database
+async function initDatabase(): Promise<SqlJsDatabase> {
+  dbPath = getDatabasePath();
+  log.info('Database path:', dbPath);
   
   // Ensure directory exists
   const dbDir = path.dirname(dbPath);
   if (!fs.existsSync(dbDir)) {
     fs.mkdirSync(dbDir, { recursive: true });
   }
+
+  // Initialize SQL.js
+  log.info('Initializing SQL.js...');
+  const SQL = await initSqlJs();
+  log.info('SQL.js initialized');
+
+  let database: SqlJsDatabase;
   
-  const database = new Database(dbPath);
-  database.pragma('journal_mode = WAL');
-  database.pragma('foreign_keys = ON');
-  
+  // Load existing database or create new
+  if (fs.existsSync(dbPath)) {
+    log.info('Loading existing database...');
+    const fileBuffer = fs.readFileSync(dbPath);
+    database = new SQL.Database(fileBuffer);
+  } else {
+    log.info('Creating new database...');
+    database = new SQL.Database();
+  }
+
   // Create tables
   createTables(database);
   
+  // Save after initialization
+  const data = database.export();
+  fs.writeFileSync(dbPath, Buffer.from(data));
+  
+  log.info('Database ready');
   return database;
 }
 
-function createTables(database: Database.Database) {
-  database.exec(`
-    -- Nhóm hàng hóa
+function createTables(database: SqlJsDatabase) {
+  log.info('Creating tables...');
+  database.run(`
     CREATE TABLE IF NOT EXISTS product_groups (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       code TEXT UNIQUE NOT NULL,
@@ -44,7 +82,6 @@ function createTables(database: Database.Database) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
-    -- Hàng hóa
     CREATE TABLE IF NOT EXISTS products (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       code TEXT UNIQUE NOT NULL,
@@ -57,7 +94,6 @@ function createTables(database: Database.Database) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
-    -- Khách hàng
     CREATE TABLE IF NOT EXISTS customers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       code TEXT UNIQUE NOT NULL,
@@ -69,7 +105,6 @@ function createTables(database: Database.Database) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
-    -- Nhà cung cấp
     CREATE TABLE IF NOT EXISTS suppliers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       code TEXT UNIQUE NOT NULL,
@@ -81,7 +116,6 @@ function createTables(database: Database.Database) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
-    -- Nhà vận chuyển
     CREATE TABLE IF NOT EXISTS carriers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       code TEXT UNIQUE NOT NULL,
@@ -92,7 +126,6 @@ function createTables(database: Database.Database) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
-    -- Nhân viên
     CREATE TABLE IF NOT EXISTS employees (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       code TEXT UNIQUE NOT NULL,
@@ -103,7 +136,6 @@ function createTables(database: Database.Database) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
-    -- Kho hàng
     CREATE TABLE IF NOT EXISTS warehouses (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       code TEXT UNIQUE NOT NULL,
@@ -113,7 +145,6 @@ function createTables(database: Database.Database) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
-    -- Lô hàng tồn kho
     CREATE TABLE IF NOT EXISTS inventory_lots (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       lot_number TEXT UNIQUE NOT NULL,
@@ -127,7 +158,6 @@ function createTables(database: Database.Database) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
-    -- Đơn mua hàng
     CREATE TABLE IF NOT EXISTS purchase_orders (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       order_number TEXT UNIQUE NOT NULL,
@@ -139,7 +169,6 @@ function createTables(database: Database.Database) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
-    -- Chi tiết đơn mua
     CREATE TABLE IF NOT EXISTS purchase_order_items (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       order_id INTEGER NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
@@ -150,7 +179,6 @@ function createTables(database: Database.Database) {
       amount REAL NOT NULL
     );
 
-    -- Đơn bán hàng
     CREATE TABLE IF NOT EXISTS sales_orders (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       order_number TEXT UNIQUE NOT NULL,
@@ -164,7 +192,6 @@ function createTables(database: Database.Database) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
-    -- Chi tiết đơn bán
     CREATE TABLE IF NOT EXISTS sales_order_items (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       order_id INTEGER NOT NULL REFERENCES sales_orders(id) ON DELETE CASCADE,
@@ -177,7 +204,6 @@ function createTables(database: Database.Database) {
       amount REAL NOT NULL
     );
 
-    -- Phiếu thu/chi
     CREATE TABLE IF NOT EXISTS cash_transactions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       transaction_number TEXT UNIQUE NOT NULL,
@@ -194,7 +220,6 @@ function createTables(database: Database.Database) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
-    -- Loại chi phí
     CREATE TABLE IF NOT EXISTS expense_types (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       code TEXT UNIQUE NOT NULL,
@@ -202,7 +227,6 @@ function createTables(database: Database.Database) {
       is_active INTEGER DEFAULT 1
     );
 
-    -- Document sequences
     CREATE TABLE IF NOT EXISTS document_sequences (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       doc_type TEXT NOT NULL,
@@ -211,7 +235,6 @@ function createTables(database: Database.Database) {
       UNIQUE(doc_type, current_date)
     );
 
-    -- Cài đặt
     CREATE TABLE IF NOT EXISTS settings (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       key TEXT UNIQUE NOT NULL,
@@ -220,71 +243,82 @@ function createTables(database: Database.Database) {
   `);
 
   // Insert default data
-  const checkWarehouse = database.prepare("SELECT COUNT(*) as count FROM warehouses").get() as { count: number };
-  if (checkWarehouse.count === 0) {
-    database.exec(`
-      INSERT INTO warehouses (code, name, is_default, is_active) VALUES ('KHO01', 'Kho chính', 1, 1);
-      
-      INSERT INTO expense_types (code, name) VALUES 
-        ('DIEN', 'Tiền điện'),
-        ('XANG', 'Tiền xăng'),
-        ('LUONG', 'Tiền lương'),
-        ('KHAC', 'Chi phí khác');
-      
-      INSERT INTO settings (key, value) VALUES 
-        ('company_name', 'Showroom Trường Thịnh'),
-        ('company_phone', '0967398812');
-    `);
-    console.log('Default data inserted');
+  const result = database.exec("SELECT COUNT(*) as count FROM warehouses");
+  const count = result.length > 0 ? result[0].values[0][0] as number : 0;
+  
+  if (count === 0) {
+    database.run(`INSERT INTO warehouses (code, name, is_default, is_active) VALUES ('KHO01', 'Kho chính', 1, 1)`);
+    database.run(`INSERT INTO expense_types (code, name) VALUES ('DIEN', 'Tiền điện')`);
+    database.run(`INSERT INTO expense_types (code, name) VALUES ('XANG', 'Tiền xăng')`);
+    database.run(`INSERT INTO expense_types (code, name) VALUES ('LUONG', 'Tiền lương')`);
+    database.run(`INSERT INTO expense_types (code, name) VALUES ('KHAC', 'Chi phí khác')`);
+    database.run(`INSERT INTO settings (key, value) VALUES ('company_name', 'Showroom Trường Thịnh')`);
+    database.run(`INSERT INTO settings (key, value) VALUES ('company_phone', '0967398812')`);
+    log.info('Default data inserted');
   }
   
-  console.log('Database initialized successfully');
+  log.info('Tables created');
 }
 
 // Create main window
 function createWindow() {
+  log.info('Creating window...');
+  
+  const preloadPath = path.join(__dirname, 'preload.js');
+  log.info('Preload path:', preloadPath);
+  
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
-    show: false, // Don't show until ready
+    show: false,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
-      preload: path.join(__dirname, 'preload.js')
+      preload: preloadPath
     }
   });
 
-  // Show window when ready
   mainWindow.once('ready-to-show', () => {
+    log.info('Window ready');
     mainWindow?.show();
     mainWindow?.focus();
   });
 
   // Load content
   if (app.isPackaged) {
-    // Production: load from built files
     const indexPath = path.join(__dirname, '../renderer/index.html');
-    console.log('Loading:', indexPath);
+    log.info('Loading:', indexPath);
     mainWindow.loadFile(indexPath);
   } else {
-    // Development: load from Vite dev server
     mainWindow.loadURL('http://localhost:5173');
     mainWindow.webContents.openDevTools();
   }
+
+  mainWindow.webContents.on('did-fail-load', (_, errorCode, errorDescription) => {
+    log.error('Load failed:', errorCode, errorDescription);
+  });
 
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
 }
 
-// IPC handlers for database operations
+// IPC handlers
 ipcMain.handle('db:select', (_, sql: string, params?: any[]) => {
   if (!db) throw new Error('Database not initialized');
   try {
     const stmt = db.prepare(sql);
-    return params ? stmt.all(...params) : stmt.all();
+    if (params) stmt.bind(params);
+    
+    const results: any[] = [];
+    while (stmt.step()) {
+      const row = stmt.getAsObject();
+      results.push(row);
+    }
+    stmt.free();
+    return results;
   } catch (error) {
-    console.error('DB Select Error:', error);
+    log.error('DB Select Error:', error);
     throw error;
   }
 });
@@ -292,10 +326,23 @@ ipcMain.handle('db:select', (_, sql: string, params?: any[]) => {
 ipcMain.handle('db:execute', (_, sql: string, params?: any[]) => {
   if (!db) throw new Error('Database not initialized');
   try {
-    const stmt = db.prepare(sql);
-    return params ? stmt.run(...params) : stmt.run();
+    if (params) {
+      db.run(sql, params);
+    } else {
+      db.run(sql);
+    }
+    
+    // Get last insert rowid
+    const result = db.exec("SELECT last_insert_rowid() as id, changes() as changes");
+    const lastInsertRowid = result.length > 0 ? result[0].values[0][0] as number : 0;
+    const changes = result.length > 0 ? result[0].values[0][1] as number : 0;
+    
+    // Auto-save after write operations
+    saveDatabase();
+    
+    return { lastInsertRowid, changes };
   } catch (error) {
-    console.error('DB Execute Error:', error);
+    log.error('DB Execute Error:', error);
     throw error;
   }
 });
@@ -303,21 +350,23 @@ ipcMain.handle('db:execute', (_, sql: string, params?: any[]) => {
 ipcMain.handle('db:exec', (_, sql: string) => {
   if (!db) throw new Error('Database not initialized');
   try {
-    return db.exec(sql);
+    db.run(sql);
+    saveDatabase();
   } catch (error) {
-    console.error('DB Exec Error:', error);
+    log.error('DB Exec Error:', error);
     throw error;
   }
 });
 
 // App lifecycle
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  log.info('App ready');
   try {
-    db = initDatabase();
+    db = await initDatabase();
     createWindow();
-  } catch (error) {
-    console.error('Startup error:', error);
-    dialog.showErrorBox('Lỗi khởi động', `Không thể khởi động ứng dụng: ${error}`);
+  } catch (error: any) {
+    log.error('Startup error:', error);
+    dialog.showErrorBox('Lỗi khởi động', `${error.message}\n\nLog: ${log.transports.file.getFile().path}`);
     app.quit();
   }
 
@@ -329,16 +378,19 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
-  if (db) {
-    db.close();
-  }
+  log.info('Closing');
+  saveDatabase();
   if (process.platform !== 'darwin') {
     app.quit();
   }
 });
 
-// Handle uncaught exceptions
+// Auto-save every 30 seconds
+setInterval(saveDatabase, 30000);
+
 process.on('uncaughtException', (error) => {
-  console.error('Uncaught Exception:', error);
-  dialog.showErrorBox('Lỗi', `Đã xảy ra lỗi: ${error.message}`);
+  log.error('Uncaught:', error);
+  dialog.showErrorBox('Lỗi', error.message);
 });
+
+log.info('Main script loaded');
