@@ -2,7 +2,9 @@ import { app, BrowserWindow, ipcMain, dialog } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import log from 'electron-log';
-import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
+// @ts-ignore
+import initSqlJs from 'sql.js';
+type SqlJsDatabase = any;
 
 // Setup logging
 log.transports.file.level = 'debug';
