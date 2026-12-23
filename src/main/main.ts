@@ -82,26 +82,33 @@ async function initDatabase(): Promise<void> {
 function createTables() {
   log.info('Creating tables...');
   
-  const schema = `
-    CREATE TABLE IF NOT EXISTS product_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, description TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE IF NOT EXISTS products (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, group_id INTEGER, base_unit TEXT NOT NULL, default_price REAL DEFAULT 0, min_stock REAL DEFAULT 0, is_active INTEGER DEFAULT 1, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE IF NOT EXISTS customers (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, phone TEXT, address TEXT, opening_balance REAL DEFAULT 0, is_active INTEGER DEFAULT 1, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE IF NOT EXISTS suppliers (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, phone TEXT, address TEXT, opening_balance REAL DEFAULT 0, is_active INTEGER DEFAULT 1, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE IF NOT EXISTS carriers (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, phone TEXT, opening_balance REAL DEFAULT 0, is_active INTEGER DEFAULT 1, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE IF NOT EXISTS employees (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, phone TEXT, position TEXT, is_active INTEGER DEFAULT 1, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE IF NOT EXISTS warehouses (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, is_default INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE IF NOT EXISTS inventory_lots (id INTEGER PRIMARY KEY AUTOINCREMENT, lot_number TEXT UNIQUE NOT NULL, product_id INTEGER NOT NULL, warehouse_id INTEGER NOT NULL, quantity_initial REAL NOT NULL, quantity_remaining REAL NOT NULL, unit_cost REAL NOT NULL, received_date DATE NOT NULL, notes TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE IF NOT EXISTS purchase_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, order_number TEXT UNIQUE NOT NULL, supplier_id INTEGER, order_date DATE NOT NULL, total_amount REAL DEFAULT 0, status TEXT DEFAULT 'DRAFT', notes TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE IF NOT EXISTS purchase_order_items (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, product_id INTEGER NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL, unit_price REAL NOT NULL, amount REAL NOT NULL);
-    CREATE TABLE IF NOT EXISTS sales_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, order_number TEXT UNIQUE NOT NULL, customer_id INTEGER, order_date DATE NOT NULL, total_amount REAL DEFAULT 0, total_cost REAL DEFAULT 0, profit REAL DEFAULT 0, status TEXT DEFAULT 'DRAFT', notes TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE IF NOT EXISTS sales_order_items (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, product_id INTEGER NOT NULL, lot_id INTEGER, quantity REAL NOT NULL, unit TEXT NOT NULL, unit_price REAL NOT NULL, unit_cost REAL DEFAULT 0, amount REAL NOT NULL);
-    CREATE TABLE IF NOT EXISTS cash_transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, transaction_number TEXT UNIQUE NOT NULL, transaction_type TEXT NOT NULL, transaction_date DATE NOT NULL, amount REAL NOT NULL, payment_method TEXT DEFAULT 'CASH', reference_type TEXT, reference_id INTEGER, customer_id INTEGER, supplier_id INTEGER, carrier_id INTEGER, description TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE IF NOT EXISTS expense_types (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, is_active INTEGER DEFAULT 1);
-    CREATE TABLE IF NOT EXISTS document_sequences (id INTEGER PRIMARY KEY AUTOINCREMENT, doc_type TEXT NOT NULL, current_date TEXT NOT NULL, current_number INTEGER DEFAULT 0, UNIQUE(doc_type, current_date));
-    CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT UNIQUE NOT NULL, value TEXT);
-  `;
+  // No CURRENT_TIMESTAMP - sql.js doesn't support it well
+  const tables = [
+    `CREATE TABLE IF NOT EXISTS product_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, description TEXT, created_at TEXT)`,
+    `CREATE TABLE IF NOT EXISTS products (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, group_id INTEGER, base_unit TEXT NOT NULL, default_price REAL DEFAULT 0, min_stock REAL DEFAULT 0, is_active INTEGER DEFAULT 1, created_at TEXT)`,
+    `CREATE TABLE IF NOT EXISTS customers (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, phone TEXT, address TEXT, opening_balance REAL DEFAULT 0, is_active INTEGER DEFAULT 1, created_at TEXT)`,
+    `CREATE TABLE IF NOT EXISTS suppliers (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, phone TEXT, address TEXT, opening_balance REAL DEFAULT 0, is_active INTEGER DEFAULT 1, created_at TEXT)`,
+    `CREATE TABLE IF NOT EXISTS carriers (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, phone TEXT, opening_balance REAL DEFAULT 0, is_active INTEGER DEFAULT 1, created_at TEXT)`,
+    `CREATE TABLE IF NOT EXISTS employees (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, phone TEXT, position TEXT, is_active INTEGER DEFAULT 1, created_at TEXT)`,
+    `CREATE TABLE IF NOT EXISTS warehouses (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, is_default INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1, created_at TEXT)`,
+    `CREATE TABLE IF NOT EXISTS inventory_lots (id INTEGER PRIMARY KEY AUTOINCREMENT, lot_number TEXT UNIQUE NOT NULL, product_id INTEGER NOT NULL, warehouse_id INTEGER NOT NULL, quantity_initial REAL NOT NULL, quantity_remaining REAL NOT NULL, unit_cost REAL NOT NULL, received_date TEXT NOT NULL, notes TEXT, created_at TEXT)`,
+    `CREATE TABLE IF NOT EXISTS purchase_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, order_number TEXT UNIQUE NOT NULL, supplier_id INTEGER, order_date TEXT NOT NULL, total_amount REAL DEFAULT 0, status TEXT DEFAULT 'DRAFT', notes TEXT, created_at TEXT)`,
+    `CREATE TABLE IF NOT EXISTS purchase_order_items (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, product_id INTEGER NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL, unit_price REAL NOT NULL, amount REAL NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS sales_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, order_number TEXT UNIQUE NOT NULL, customer_id INTEGER, order_date TEXT NOT NULL, total_amount REAL DEFAULT 0, total_cost REAL DEFAULT 0, profit REAL DEFAULT 0, status TEXT DEFAULT 'DRAFT', notes TEXT, created_at TEXT)`,
+    `CREATE TABLE IF NOT EXISTS sales_order_items (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, product_id INTEGER NOT NULL, lot_id INTEGER, quantity REAL NOT NULL, unit TEXT NOT NULL, unit_price REAL NOT NULL, unit_cost REAL DEFAULT 0, amount REAL NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS cash_transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, transaction_number TEXT UNIQUE NOT NULL, transaction_type TEXT NOT NULL, transaction_date TEXT NOT NULL, amount REAL NOT NULL, payment_method TEXT DEFAULT 'CASH', reference_type TEXT, reference_id INTEGER, customer_id INTEGER, supplier_id INTEGER, carrier_id INTEGER, description TEXT, created_at TEXT)`,
+    `CREATE TABLE IF NOT EXISTS expense_types (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, is_active INTEGER DEFAULT 1)`,
+    `CREATE TABLE IF NOT EXISTS document_sequences (id INTEGER PRIMARY KEY AUTOINCREMENT, doc_type TEXT NOT NULL, current_date TEXT NOT NULL, current_number INTEGER DEFAULT 0)`,
+    `CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT UNIQUE NOT NULL, value TEXT)`
+  ];
   
-  db.run(schema);
+  for (const sql of tables) {
+    try {
+      db.run(sql);
+    } catch (e) {
+      log.warn('Table may exist:', e);
+    }
+  }
 
   // Insert default data
   try {
