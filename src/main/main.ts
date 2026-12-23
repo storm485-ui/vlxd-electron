@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog } from 'electron';
 import path from 'path';
 import Database from 'better-sqlite3';
 import fs from 'fs';
@@ -12,7 +12,7 @@ function getDatabasePath(): string {
   return path.join(userDataPath, 'vlxd.db');
 }
 
-// Initialize database
+// Initialize database with error handling
 function initDatabase(): Database.Database {
   const dbPath = getDatabasePath();
   console.log('Database path:', dbPath);
@@ -246,6 +246,7 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
+    show: false, // Don't show until ready
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -253,13 +254,22 @@ function createWindow() {
     }
   });
 
-  // In development, load from Vite dev server
-  if (process.env.NODE_ENV === 'development') {
+  // Show window when ready
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
+    mainWindow?.focus();
+  });
+
+  // Load content
+  if (app.isPackaged) {
+    // Production: load from built files
+    const indexPath = path.join(__dirname, '../renderer/index.html');
+    console.log('Loading:', indexPath);
+    mainWindow.loadFile(indexPath);
+  } else {
+    // Development: load from Vite dev server
     mainWindow.loadURL('http://localhost:5173');
     mainWindow.webContents.openDevTools();
-  } else {
-    // In production, load from built files
-    mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
   }
 
   mainWindow.on('closed', () => {
@@ -270,25 +280,46 @@ function createWindow() {
 // IPC handlers for database operations
 ipcMain.handle('db:select', (_, sql: string, params?: any[]) => {
   if (!db) throw new Error('Database not initialized');
-  const stmt = db.prepare(sql);
-  return params ? stmt.all(...params) : stmt.all();
+  try {
+    const stmt = db.prepare(sql);
+    return params ? stmt.all(...params) : stmt.all();
+  } catch (error) {
+    console.error('DB Select Error:', error);
+    throw error;
+  }
 });
 
 ipcMain.handle('db:execute', (_, sql: string, params?: any[]) => {
   if (!db) throw new Error('Database not initialized');
-  const stmt = db.prepare(sql);
-  return params ? stmt.run(...params) : stmt.run();
+  try {
+    const stmt = db.prepare(sql);
+    return params ? stmt.run(...params) : stmt.run();
+  } catch (error) {
+    console.error('DB Execute Error:', error);
+    throw error;
+  }
 });
 
 ipcMain.handle('db:exec', (_, sql: string) => {
   if (!db) throw new Error('Database not initialized');
-  return db.exec(sql);
+  try {
+    return db.exec(sql);
+  } catch (error) {
+    console.error('DB Exec Error:', error);
+    throw error;
+  }
 });
 
 // App lifecycle
 app.whenReady().then(() => {
-  db = initDatabase();
-  createWindow();
+  try {
+    db = initDatabase();
+    createWindow();
+  } catch (error) {
+    console.error('Startup error:', error);
+    dialog.showErrorBox('Lỗi khởi động', `Không thể khởi động ứng dụng: ${error}`);
+    app.quit();
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -304,4 +335,10 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();
   }
+});
+
+// Handle uncaught exceptions
+process.on('uncaughtException', (error) => {
+  console.error('Uncaught Exception:', error);
+  dialog.showErrorBox('Lỗi', `Đã xảy ra lỗi: ${error.message}`);
 });
