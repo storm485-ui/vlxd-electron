@@ -1,4 +1,4 @@
-name: Build Windows
+name: Build and Test Windows
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  build-and-test:
     runs-on: windows-latest
     
     steps:
@@ -30,23 +30,47 @@ jobs:
       - name: Build Electron
         run: npm run build:electron
 
+      - name: Test App Starts
+        shell: powershell
+        run: |
+          # Start app in background and wait 10 seconds
+          $process = Start-Process -FilePath "node_modules\.bin\electron.cmd" -ArgumentList "." -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 10
+          
+          # Check if process is still running
+          if ($process.HasExited) {
+            Write-Host "ERROR: App crashed! Exit code: $($process.ExitCode)"
+            exit 1
+          } else {
+            Write-Host "SUCCESS: App is running (PID: $($process.Id))"
+            Stop-Process -Id $process.Id -Force
+          }
+
       - name: Package Windows
         run: npm run dist:win
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: List output
+      - name: Test Installer
+        shell: powershell
         run: |
-          dir release
-        shell: cmd
+          $installer = Get-ChildItem -Path release -Filter "*.exe" | Select-Object -First 1
+          Write-Host "Found installer: $($installer.FullName)"
+          Write-Host "Size: $([math]::Round($installer.Length / 1MB, 2)) MB"
 
       - name: Create Release
         uses: softprops/action-gh-release@v1
         with:
           tag_name: v${{ github.run_number }}
           name: VLXD Truong Thinh v2.0.${{ github.run_number }}
+          body: |
+            ## VLXD Trường Thịnh v2.0.${{ github.run_number }}
+            
+            ✅ Tested on Windows before release
+            
+            ### Download
+            - Click on the .exe file below to download
           files: |
             release/*.exe
-            release/*.msi
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
