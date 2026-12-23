@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Table, Button, Modal, Form, Select, DatePicker, InputNumber, message, Tag, Space, Divider, Row, Col } from 'antd';
-import { PlusOutlined, DeleteOutlined, SaveOutlined, ShoppingCartOutlined } from '@ant-design/icons';
+import { Table, Button, Modal, Form, Select, DatePicker, InputNumber, message, Tag, Divider, Row, Col, Input } from 'antd';
+import { PlusOutlined, DeleteOutlined, SaveOutlined, ShoppingCartOutlined, SearchOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { db, generateDocNumber } from '../database';
 
@@ -18,6 +18,7 @@ function PurchasePage() {
   const [loading, setLoading] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);
   const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
+  const [searchText, setSearchText] = useState('');
   const [form] = Form.useForm();
 
   useEffect(() => { loadData(); }, []);
@@ -51,12 +52,12 @@ function PurchasePage() {
   const updateItem = (key: string, field: string, value: any) => {
     setOrderItems(orderItems.map(item => {
       if (item.key !== key) return item;
-      const updated = { ...item, [field]: value };
+      const updated = { ...item, [field]: value || 0 };
       if (field === 'product_id') {
         const p = products.find(p => p.id === value);
         if (p) { updated.unit = p.base_unit; updated.product_name = p.name; }
       }
-      updated.amount = updated.quantity * updated.unit_price;
+      updated.amount = (updated.quantity || 0) * (updated.unit_price || 0);
       return updated;
     }));
   };
@@ -93,29 +94,34 @@ function PurchasePage() {
     } catch (error) { message.error('Lỗi lưu: ' + error); }
   };
 
-  const formatVND = (v: number) => new Intl.NumberFormat('vi-VN').format(v);
+  const formatVND = (v: number) => new Intl.NumberFormat('vi-VN').format(v || 0);
+
+  const filteredOrders = searchText 
+    ? orders.filter(o => o.order_number.toLowerCase().includes(searchText.toLowerCase()) || (o.supplier_name || '').toLowerCase().includes(searchText.toLowerCase()))
+    : orders;
 
   const columns = [
-    { title: 'Số đơn', dataIndex: 'order_number', width: 150 },
-    { title: 'Ngày', dataIndex: 'order_date', width: 120, render: (v: string) => dayjs(v).format('DD/MM/YYYY') },
-    { title: 'NCC', dataIndex: 'supplier_name' },
-    { title: 'Tổng tiền', dataIndex: 'total_amount', width: 150, align: 'right' as const, render: (v: number) => formatVND(v) },
-    { title: 'Trạng thái', dataIndex: 'status', width: 120,
-      render: (v: string) => <Tag color={v === 'COMPLETED' ? 'green' : 'orange'}>{v === 'COMPLETED' ? 'Hoàn thành' : 'Nháp'}</Tag>
-    }
+    { title: 'Số đơn', dataIndex: 'order_number', width: 160 },
+    { title: 'Ngày', dataIndex: 'order_date', width: 110, render: (v: string) => dayjs(v).format('DD/MM/YYYY') },
+    { title: 'Nhà cung cấp', dataIndex: 'supplier_name' },
+    { title: 'Tổng tiền', dataIndex: 'total_amount', width: 180, align: 'right' as const, render: (v: number) => <strong>{formatVND(v)}</strong> },
+    { title: 'Trạng thái', dataIndex: 'status', width: 120, render: (v: string) => <Tag color={v === 'COMPLETED' ? 'green' : 'orange'}>{v === 'COMPLETED' ? 'Hoàn thành' : 'Nháp'}</Tag> }
   ];
 
   return (
     <div className="page-card">
       <div className="page-title">
         <ShoppingCartOutlined style={{ fontSize: 24, color: '#1890ff' }} />
-        <h2>Đơn mua hàng</h2>
+        <h2>Đơn mua hàng ({filteredOrders.length})</h2>
         <div style={{ flex: 1 }} />
         <Button type="primary" icon={<PlusOutlined />} onClick={handleNewOrder}>Tạo đơn mua</Button>
       </div>
-      <Table columns={columns} dataSource={orders} rowKey="id" loading={loading} pagination={{ pageSize: 20 }} size="small" />
       
-      <Modal title="Tạo đơn mua hàng" open={modalVisible} onCancel={() => setModalVisible(false)} width={900}
+      <Input placeholder="🔍 Tìm kiếm theo số đơn, NCC..." prefix={<SearchOutlined />} value={searchText} onChange={e => setSearchText(e.target.value)} style={{ marginBottom: 16, maxWidth: 400 }} allowClear />
+      
+      <Table columns={columns} dataSource={filteredOrders} rowKey="id" loading={loading} pagination={{ pageSize: 20, showSizeChanger: true }} size="small" />
+      
+      <Modal title="Tạo đơn mua hàng" open={modalVisible} onCancel={() => setModalVisible(false)} width={1000}
         footer={[
           <Button key="cancel" onClick={() => setModalVisible(false)}>Hủy</Button>,
           <Button key="draft" onClick={() => handleSave(false)} icon={<SaveOutlined />}>Lưu nháp</Button>,
@@ -126,7 +132,7 @@ function PurchasePage() {
             <Col span={8}><Form.Item name="order_number" label="Số đơn"><input className="ant-input" disabled /></Form.Item></Col>
             <Col span={8}><Form.Item name="order_date" label="Ngày"><DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" /></Form.Item></Col>
             <Col span={8}><Form.Item name="supplier_id" label="Nhà cung cấp" rules={[{ required: true }]}>
-              <Select placeholder="Chọn NCC">{suppliers.map(s => <Select.Option key={s.id} value={s.id}>{s.name}</Select.Option>)}</Select>
+              <Select placeholder="Chọn NCC" showSearch optionFilterProp="children">{suppliers.map(s => <Select.Option key={s.id} value={s.id}>{s.name}</Select.Option>)}</Select>
             </Form.Item></Col>
           </Row>
           <Form.Item name="warehouse_id" label="Kho nhập" rules={[{ required: true }]}>
@@ -135,20 +141,28 @@ function PurchasePage() {
         </Form>
         <Divider>Chi tiết sản phẩm</Divider>
         <Button icon={<PlusOutlined />} onClick={addItem} style={{ marginBottom: 16 }}>Thêm dòng</Button>
-        <Table size="small" dataSource={orderItems} rowKey="key" pagination={false}
+        <Table size="small" dataSource={orderItems} rowKey="key" pagination={false} scroll={{ y: 300 }}
           columns={[
-            { title: 'Sản phẩm', dataIndex: 'product_id', render: (_, r) => (
-              <Select style={{ width: 200 }} value={r.product_id || undefined} onChange={v => updateItem(r.key, 'product_id', v)} placeholder="Chọn SP">
+            { title: 'Sản phẩm', dataIndex: 'product_id', width: 250, render: (_, r) => (
+              <Select style={{ width: '100%' }} value={r.product_id || undefined} onChange={v => updateItem(r.key, 'product_id', v)} placeholder="Chọn SP" showSearch optionFilterProp="children">
                 {products.map(p => <Select.Option key={p.id} value={p.id}>{p.code} - {p.name}</Select.Option>)}
               </Select>
             )},
-            { title: 'SL', dataIndex: 'quantity', width: 100, render: (_, r) => <InputNumber min={0.01} value={r.quantity} onChange={v => updateItem(r.key, 'quantity', v)} /> },
-            { title: 'ĐVT', dataIndex: 'unit', width: 80 },
-            { title: 'Đơn giá', dataIndex: 'unit_price', width: 150, render: (_, r) => <InputNumber min={0} value={r.unit_price} onChange={v => updateItem(r.key, 'unit_price', v)} formatter={v => formatVND(Number(v))} /> },
-            { title: 'Thành tiền', dataIndex: 'amount', width: 150, render: (v: number) => formatVND(v) },
+            { title: 'SL', dataIndex: 'quantity', width: 100, render: (_, r) => <InputNumber min={0.01} value={r.quantity} onChange={v => updateItem(r.key, 'quantity', v)} style={{ width: '100%' }} /> },
+            { title: 'ĐVT', dataIndex: 'unit', width: 70 },
+            { title: 'Đơn giá', dataIndex: 'unit_price', width: 150, render: (_, r) => (
+              <InputNumber min={0} max={999999999999} value={r.unit_price} onChange={v => updateItem(r.key, 'unit_price', v)} style={{ width: '100%' }} />
+            )},
+            { title: 'Thành tiền', dataIndex: 'amount', width: 180, align: 'right' as const, render: (v: number) => <strong style={{ color: '#1890ff' }}>{formatVND(v)}</strong> },
             { title: '', width: 50, render: (_, r) => <Button icon={<DeleteOutlined />} size="small" danger onClick={() => removeItem(r.key)} /> }
           ]}
-          summary={() => <Table.Summary.Row><Table.Summary.Cell index={0} colSpan={4} align="right"><strong>Tổng cộng:</strong></Table.Summary.Cell><Table.Summary.Cell index={1}><strong>{formatVND(totalAmount)}</strong></Table.Summary.Cell><Table.Summary.Cell index={2} /></Table.Summary.Row>}
+          summary={() => (
+            <Table.Summary.Row>
+              <Table.Summary.Cell index={0} colSpan={4} align="right"><strong>Tổng cộng:</strong></Table.Summary.Cell>
+              <Table.Summary.Cell index={1} align="right"><strong style={{ color: '#cf1322', fontSize: 16 }}>{formatVND(totalAmount)}</strong></Table.Summary.Cell>
+              <Table.Summary.Cell index={2} />
+            </Table.Summary.Row>
+          )}
         />
       </Modal>
     </div>
